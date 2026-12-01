@@ -1,24 +1,12 @@
-const { test, expect, _electron: electron } = require('@playwright/test');
-const path = require('path');
-
-async function launchElectronApp() {
-    return electron.launch({
-        args: ['--no-sandbox', path.join(__dirname, '../src/main/main.js')],
-        env: {
-            ...process.env,
-            ELECTRON_DISABLE_SANDBOX: '1',
-            PATTERM_E2E: '1',
-            PATTERM_OPEN_DEVTOOLS: '0'
-        }
-    });
-}
+const { test, expect } = require('@playwright/test');
+const launchElectronApp = require('./launch-app');
 
 test.describe('Patterm Electron Tests', () => {
     let electronApp;
     let window;
 
-    test.beforeAll(async () => {
-        electronApp = await launchElectronApp();
+    test.beforeAll(async ({}, testInfo) => {
+        electronApp = await launchElectronApp(testInfo.outputPath('profile'));
         window = await electronApp.firstWindow();
     });
 

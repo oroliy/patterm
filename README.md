@@ -281,6 +281,7 @@ The Web CI suite now asserts the actual UI flow: open the connection dialog, sel
 
 The serial write tests cover overlapping text and binary writes, desktop write callbacks, and workflows that fail or stop while sending.
 Desktop reconnection tests also check that incoming data reaches the correct tab after a failed retry.
+Each Electron UI suite uses a fresh profile for its saved sessions and theme settings.
 
 Jest now also instruments shared/Web frontend modules through the local transformer at
 `tests/support/frontend-transformer.js`, so coverage reports include UI modules such as

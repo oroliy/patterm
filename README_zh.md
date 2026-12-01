@@ -277,6 +277,7 @@ Web CI 测试现在会断言真实 UI 流程：打开连接对话框、通过 `n
 
 串口写入测试覆盖文本与二进制数据连续并发发送、桌面端写入回调，以及发送期间写入失败或手动停止工作流的情况。
 桌面端重连测试还会检查一次重试失败后，再次连接时收到的数据能否送达正确的标签页。
+每组 Electron 界面测试都使用新的配置目录保存会话和主题设置。
 
 Jest 现在也会通过本地转换器 `tests/support/frontend-transformer.js` 为共享/Web 前端模块做插桩，
 因此覆盖率报告会纳入 `AppShell`、`TabComponent`、`TerminalComponent`、`terminalEntries` 等 UI 模块。
