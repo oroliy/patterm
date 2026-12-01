@@ -1,4 +1,4 @@
-const CACHE_NAME = 'patterm-web-v0.1.0';
+const CACHE_NAME = 'patterm-web-terminal-input-v2';
 const APP_SHELL_PATHS = [
     './',
     './index.html',

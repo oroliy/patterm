@@ -2,6 +2,10 @@
 
 ## Upcoming
 
+### Terminal
+- Type in the terminal and press Enter to send. The optional input bar includes shortcut and line-ending settings.
+- ANSI colors, command headers, and in-place progress keep serial output readable.
+
 ### Web Deployment
 - **GitHub Pages Compatibility**: The Web PWA now uses deployment-relative manifest, icon, shortcut, and service worker URLs so installs and offline behavior work correctly from repository-scoped GitHub Pages URLs such as `https://<owner>.github.io/patterm/`.
 

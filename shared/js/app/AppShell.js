@@ -106,6 +106,7 @@ export class AppShell {
             onClose: (tabId) => this.closeTab(tabId),
             onSwitch: (tabId) => this.switchTab(tabId),
             onSend: (tabId, data) => this.sendData(tabId, data),
+            onPartialEntry: (entry) => this.handleWorkflowEntries(tabState.id, [entry]),
             onClear: (tabId) => this.clearTerminal(tabId),
             onContextMenu: (tabId, event) => this.showTabContextMenu(tabId, event),
             onFiltersChange: (tabId, filterState) => this.onTabFiltersChange(tabId, filterState),

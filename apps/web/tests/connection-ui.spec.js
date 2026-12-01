@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 test.describe('Patterm Web - Connection UI', () => {
     test.beforeEach(async ({ page }) => {
         await page.addInitScript(() => {
+            window.serialWrites = [];
             const createEchoPort = () => {
                 let controller = null;
 
@@ -18,12 +19,14 @@ test.describe('Patterm Web - Connection UI', () => {
                         this.readable = new ReadableStream({
                             start(streamController) {
                                 controller = streamController;
+                                window.receiveSerial = text => controller.enqueue(new TextEncoder().encode(text));
                             },
                         });
                         this.writable = new WritableStream({
                             async write(chunk) {
                                 const decoder = new TextDecoder();
                                 const text = decoder.decode(chunk);
+                                window.serialWrites.push(text);
                                 if (controller) {
                                     controller.enqueue(new TextEncoder().encode(`Echo: ${text}\n`));
                                 }
@@ -73,7 +76,68 @@ test.describe('Patterm Web - Connection UI', () => {
         const activeTab = page.locator('.tab-content').filter({ has: page.locator('.input-field') }).first();
         await expect(activeTab).toBeVisible();
         await expect(activeTab.locator('.input-field')).toBeEnabled();
-        await expect(activeTab.locator('.send-btn')).toBeEnabled();
+        await expect(activeTab.locator('.input-bar')).toBeHidden();
+        await expect(activeTab.locator('.input-field')).toBeFocused();
+    });
+
+    test('direct typing and optional composer send the configured line endings', async ({ page }) => {
+        await page.goto('https://localhost:5173/');
+        await page.click('#new-tab-btn');
+        await page.click('#select-port-btn');
+        await page.click('#connect-btn');
+        const input = page.getByRole('textbox', { name: 'Terminal command' });
+        const bar = page.locator('.input-bar');
+        const toggle = page.getByRole('button', { name: 'Input bar' });
+        await expect(bar).toBeHidden();
+        await expect(input).toBeFocused();
+        for (let i = 0; i < 2; i++) {
+            await page.keyboard.type('ls');
+            await page.keyboard.press('Enter');
+        }
+        await expect.poll(() => page.evaluate(() => window.serialWrites)).toEqual(['ls\n', 'ls\n']);
+        await input.fill('one');
+        await input.press('Control+Enter');
+        await page.keyboard.type('two');
+        await toggle.click();
+        const composer = page.getByRole('textbox', { name: 'Command in input bar' });
+        await expect(composer).toHaveValue('one\ntwo');
+        await page.getByLabel('Line ending').selectOption('CRLF');
+        await page.locator('[data-input-setting="enter"]').selectOption('newline');
+        await page.locator('[data-input-setting="modifiedEnter"]').selectOption('send');
+        await composer.press('Enter');
+        await composer.press('Control+Enter');
+        await expect.poll(() => page.evaluate(() => window.serialWrites.at(-1))).toBe('one\ntwo\r\n');
+        await composer.fill('draft');
+        await toggle.click();
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue('draft');
+        await page.reload();
+        await expect(bar).toBeHidden();
+        await toggle.click();
+        await expect(page.getByLabel('Line ending')).toHaveValue('CRLF');
+        await expect(page.locator('[data-input-setting="enter"]')).toHaveValue('newline');
+    });
+
+    test('shows colored listings, updates a progress line, and keeps search readable', async ({ page }) => {
+        await page.goto('https://localhost:5173/');
+        await page.click('#new-tab-btn');
+        await page.click('#select-port-btn');
+        await page.click('#connect-btn');
+        await expect(page.locator('.input-field')).toBeEnabled();
+        await page.evaluate(() => {
+            window.receiveSerial('\x1b[1;');
+            window.receiveSerial('34mconfigs\x1b[0m  file.txt\r\nLoading 10%');
+        });
+        const rows = page.locator('.terminal-output .rx-data');
+        await expect(rows).toHaveCount(2);
+        await expect(rows.first().getByText('configs', { exact: true })).toHaveCSS('font-weight', '700');
+        await page.evaluate(() => window.receiveSerial('\rDone\x1b[K\r\n'));
+        await expect(rows).toHaveCount(2);
+        await expect(rows.last()).toContainText('Done');
+        await expect(rows.last()).not.toContainText('10%');
+        await page.locator('.terminal-search-input').fill('configs');
+        await expect(page.locator('.terminal-search-match')).toHaveText('configs');
+        await expect(rows.first()).not.toContainText('[1;34m');
     });
 
     test('shows transmitted and received data in the main terminal area', async ({ page }) => {
@@ -89,7 +153,7 @@ test.describe('Patterm Web - Connection UI', () => {
 
         const inputField = activeTab.locator('.input-field');
         await inputField.fill('AT');
-        await activeTab.locator('.send-btn').click();
+        await activeTab.locator('.input-field').press('Enter');
 
         const terminal = activeTab.locator('.terminal-display');
         await expect(terminal).toContainText('> AT');
@@ -108,7 +172,7 @@ test.describe('Patterm Web - Connection UI', () => {
         await expect(activeTab).toBeVisible();
 
         await activeTab.locator('.input-field').fill('AT+RST');
-        await activeTab.locator('.send-btn').click();
+        await activeTab.locator('.input-field').press('Enter');
 
         const terminal = activeTab.locator('.terminal-display');
         await expect(terminal).toContainText('> AT+RST');
@@ -140,12 +204,12 @@ test.describe('Patterm Web - Connection UI', () => {
 
         const activeTab = page.locator('.tab-content').filter({ has: page.locator('.input-field') }).first();
         const inputField = activeTab.locator('.input-field');
-        const sendButton = activeTab.locator('.send-btn');
+
 
         await inputField.fill('AT');
-        await sendButton.click();
+        await inputField.press('Enter');
         await inputField.fill('ATI');
-        await sendButton.click();
+        await inputField.press('Enter');
 
         await activeTab.locator('.terminal-search-input').fill('Echo');
         await expect(activeTab.locator('.terminal-search-count')).toHaveText('1 / 2');
@@ -240,7 +304,7 @@ test.describe('Patterm Web - Connection UI', () => {
         let activeTab = page.locator('.tab-content').nth(0);
         await expect(activeTab).toBeVisible();
         await activeTab.locator('.input-field').fill('AT');
-        await activeTab.locator('.send-btn').click();
+        await activeTab.locator('.input-field').press('Enter');
 
         await page.click('#new-tab-btn');
         await page.click('#select-port-btn');
@@ -249,7 +313,7 @@ test.describe('Patterm Web - Connection UI', () => {
         activeTab = page.locator('.tab-content').nth(1);
         await expect(activeTab).toBeVisible();
         await activeTab.locator('.input-field').fill('ATI');
-        await activeTab.locator('.send-btn').click();
+        await activeTab.locator('.input-field').press('Enter');
 
         await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+F`);
         const globalSearch = page.locator('#global-search');
@@ -287,7 +351,7 @@ test.describe('Patterm Web - Connection UI', () => {
         await expect(activeTab.locator('.terminal-trigger-item')).toHaveCount(1);
 
         await activeTab.locator('.input-field').fill('AT');
-        await activeTab.locator('.send-btn').click();
+        await activeTab.locator('.input-field').press('Enter');
 
         await expect(activeTab.locator('.terminal-display .terminal-trigger-hit')).toContainText('Echo: AT');
         await expect(activeTab.locator('.terminal-display .terminal-trigger-badge')).toHaveText('Echo:');
@@ -330,9 +394,9 @@ test.describe('Patterm Web - Connection UI', () => {
 
         const activeTab = page.locator('.tab-content').filter({ has: page.locator('.input-field') }).first();
         await activeTab.locator('.input-field').fill('AT');
-        await activeTab.locator('.send-btn').click();
+        await activeTab.locator('.input-field').press('Enter');
         await activeTab.locator('.input-field').fill('ATI');
-        await activeTab.locator('.send-btn').click();
+        await activeTab.locator('.input-field').press('Enter');
 
         await activeTab.locator('.terminal-transaction-btn').click();
         await expect(activeTab.locator('.terminal-transaction-panel')).toBeVisible();

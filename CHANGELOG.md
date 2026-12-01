@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Added direct terminal editing, a collapsible command bar, configurable Enter shortcuts and serial line endings.
+- Render ANSI-colored device output with command dividers and support in-place serial progress updates.
+
 - Reorganized the repository around `apps/desktop`, `apps/web`, `shared`, and `generated` so desktop, web, and shared code now live behind explicit boundaries
 - Simplified desktop development scripts so `npm run dev` launches Electron directly, and `dev:renderer` now states that no standalone `localhost:3000` renderer server is required because Electron loads `apps/desktop/renderer/index.html` directly
 

@@ -187,7 +187,7 @@ npm start
    - Select serial port from dropdown
    - Configure baud rate, data bits, stop bits, parity
    - Click "Connect" to create tab and open serial port
-4. **Send data** by typing in the input field, preserving pasted newlines/spacing, and clicking Send or pressing `Ctrl/Cmd + Enter` (in the tab)
+4. **Send a command** by typing directly in the terminal. Enter sends with an LF terminator. Ctrl/Cmd + Enter inserts a new line. Open **Input bar** to edit a multiline draft, change either shortcut, or select LF, CRLF, or CR. New tabs start with the bar collapsed. Command headers separate outgoing commands from device output, which preserves ANSI colors, indentation, and carriage-return updates.
 5. **View received data** in the terminal window (per tab)
 6. **Create more connections** with `Ctrl/Cmd + N` for additional serial ports
 7. **Switch between tabs** to manage different connections

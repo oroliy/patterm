@@ -122,7 +122,7 @@ describe('TabComponent', () => {
         };
 
         await tab.handleSend();
-        expect(onSend).toHaveBeenCalledWith('tab-1', '  AT+RST\r\nNEXT  ');
+        expect(onSend).toHaveBeenCalledWith('tab-1', '  AT+RST\r\nNEXT  \n');
         expect(inputField.value).toBe('');
 
         inputField.value = '   \n  ';
@@ -672,7 +672,7 @@ describe('TabComponent', () => {
         inputField.value = 'ATI\nNEXT';
         inputField.listeners.get('keydown')({
             key: 'Enter',
-            ctrlKey: true,
+            ctrlKey: false,
             metaKey: false,
             preventDefault: jest.fn(),
         });
@@ -696,8 +696,8 @@ describe('TabComponent', () => {
 
         expect(onClose).toHaveBeenCalledWith('tab-1');
         expect(onSwitch).toHaveBeenCalledWith('tab-1');
-        expect(onSend).toHaveBeenCalledWith('tab-1', 'AT');
-        expect(onSend).toHaveBeenCalledWith('tab-1', 'ATI\nNEXT');
+        expect(onSend).toHaveBeenCalledWith('tab-1', 'AT\n');
+        expect(onSend).toHaveBeenCalledWith('tab-1', 'ATI\nNEXT\n');
         expect(onClear).toHaveBeenCalledWith('tab-1');
         expect(onContextMenu).toHaveBeenCalledWith('tab-1', expect.objectContaining({ type: 'contextmenu' }));
         expect(tab.terminal.setFilters).toHaveBeenCalledWith({ search: 'ERR' });

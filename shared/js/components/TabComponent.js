@@ -1,6 +1,11 @@
 import { TerminalComponent } from './TerminalComponent.js';
 import { formatTime, formatDuration, formatBytes, formatRate } from '../helpers.js';
 import { debug } from '../debug.js';
+import { loadFromLocalStorage, saveToLocalStorage } from '../utils.js';
+
+const INPUT_DEFAULTS = { enter: 'send', modifiedEnter: 'newline', ending: 'LF' };
+const LINE_ENDINGS = { LF: '\n', CR: '\r', CRLF: '\r\n' };
+const INPUT_KEY = 'patterm-terminal-input';
 
 export class TabComponent {
     constructor(tabState, options = {}) {
@@ -11,6 +16,7 @@ export class TabComponent {
         this.terminal = null;
         this.statusBarElements = {};
         this.transactionFilter = 'all';
+        this.inputSettings = { ...INPUT_DEFAULTS };
     }
 
     create() {
@@ -144,14 +150,32 @@ export class TabComponent {
                     <div class="terminal-trigger-empty">No trigger rules yet</div>
                     <div class="terminal-trigger-list"></div>
                 </div>
-                <div class="terminal-display"></div>
-
-                <div class="input-bar">
-                    <div class="status-dot ${this.tabState.connected ? 'connected' : ''}"></div>
-                    <textarea class="input-field" placeholder="Type command... (Ctrl/Cmd+Enter to send)" rows="1" ${this.tabState.connected ? '' : 'disabled'}></textarea>
-                    <button class="send-btn btn btn-primary" ${this.tabState.connected ? '' : 'style="display: none;"'}>➤</button>
-                    <button class="reconnect-btn btn btn-primary" ${this.tabState.connected ? 'style="display: none;"' : ''}>Reconnect</button>
-                    <button class="clear-btn btn">Clear</button>
+                <div class="console-frame">
+                    <div class="console-header">
+                        <span class="console-session"><span aria-hidden="true">›_</span> Terminal</span>
+                        <div class="console-actions">
+                            <button type="button" class="input-toggle" aria-expanded="false">Input bar</button>
+                            <button type="button" class="clear-btn">Clear</button>
+                            <button type="button" class="reconnect-btn btn btn-primary" ${this.tabState.connected ? 'style="display: none;"' : ''}>Reconnect</button>
+                        </div>
+                    </div>
+                    <div class="terminal-display">
+                        <div class="terminal-output"></div>
+                        <div class="inline-command">
+                            <textarea class="input-field" aria-label="Terminal command" placeholder=" " spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" ${this.tabState.connected ? '' : 'disabled'}></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="input-bar" hidden>
+                    <div class="composer-row">
+                        <div class="composer-slot"><textarea class="composer-field" aria-label="Command in input bar" spellcheck="false" autocapitalize="off" rows="1" ${this.tabState.connected ? '' : 'disabled'}></textarea></div>
+                        <button type="button" class="send-btn btn btn-primary" ${this.tabState.connected ? '' : 'style="display: none;"'}>Send</button>
+                    </div>
+                    <div class="input-options">
+                        <label>Enter <select data-input-setting="enter"><option value="send">Send</option><option value="newline">New line</option></select></label>
+                        <label>Ctrl/⌘ + Enter <select data-input-setting="modifiedEnter"><option value="newline">New line</option><option value="send">Send</option></select></label>
+                        <label>Line ending <select data-input-setting="ending"><option>LF</option><option>CRLF</option><option>CR</option></select></label>
+                    </div>
                 </div>
 
                 <div class="tab-status-bar">
@@ -217,8 +241,10 @@ export class TabComponent {
     }
 
     createTerminal() {
-        const terminalContainer = this.element.querySelector('.terminal-display');
+        const terminalContainer = this.element.querySelector('.terminal-output');
         this.terminal = new TerminalComponent(terminalContainer, {
+            viewport: this.element.querySelector('.terminal-display'),
+            onPartialEntry: this.options.onPartialEntry,
             autoScroll: this.tabState.autoScroll,
             showTimestamps: true,
             triggerRules: this.tabState.triggerRules,
@@ -259,18 +285,53 @@ export class TabComponent {
         const reconnectBtn = this.element.querySelector('.reconnect-btn');
         const inputField = this.element.querySelector('.input-field');
 
-        sendBtn.addEventListener('click', () => this.handleSend());
+        const composer = this.element.querySelector('.composer-field');
+        sendBtn.addEventListener('click', () => this.handleSend(false, composer || inputField));
         if (reconnectBtn) {
             reconnectBtn.addEventListener('click', () => {
                 this.options.onReconnect?.(this.tabState.id);
             });
         }
-        inputField.addEventListener('input', () => this.syncInputFieldHeight());
-        inputField.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                this.handleSend();
+        const editors = [inputField, composer].filter(Boolean);
+        const syncDraft = (source) => {
+            for (const editor of editors) {
+                if (editor !== source) editor.value = source.value;
             }
+            this.syncInputFieldHeight();
+        };
+        const onKey = (e, editor) => {
+            if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.altKey) return;
+            const action = (e.ctrlKey || e.metaKey)
+                ? this.inputSettings.modifiedEnter : this.inputSettings.enter;
+            if (e.shiftKey) return;
+            e.preventDefault();
+            if (action === 'send') {
+                if (!e.repeat) this.handleSend(true, editor);
+            } else {
+                editor.setRangeText('\n', editor.selectionStart, editor.selectionEnd, 'end');
+                syncDraft(editor);
+            }
+        };
+        for (const editor of editors) {
+            editor.addEventListener('input', () => syncDraft(editor));
+            editor.addEventListener('keydown', (event) => onKey(event, editor));
+        }
+        this.element.querySelector('.input-toggle')?.addEventListener('click', () => {
+            const bar = this.element.querySelector('.input-bar');
+            const expand = bar.hidden;
+            bar.hidden = !expand;
+            this.element.querySelector('.input-toggle').setAttribute('aria-expanded', String(expand));
+            this.syncInputFieldHeight();
+            const source = expand ? inputField : composer;
+            const target = expand ? composer : inputField;
+            target.focus();
+            target.setSelectionRange(source.selectionStart, source.selectionEnd);
+        });
+        this.element.querySelectorAll('[data-input-setting]').forEach((select) => {
+            select.addEventListener('change', () => {
+                this.inputSettings[select.dataset.inputSetting] = select.value;
+                saveToLocalStorage(INPUT_KEY, this.inputSettings);
+            });
         });
 
         const clearBtn = this.element.querySelector('.clear-btn');
@@ -281,6 +342,11 @@ export class TabComponent {
         });
 
         const terminalDisplay = this.element.querySelector('.terminal-display');
+        terminalDisplay.addEventListener('click', (event) => {
+            if (event.target !== inputField && !window.getSelection()?.toString()) {
+                inputField.focus();
+            }
+        });
         terminalDisplay.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             this.options.onContextMenu?.(this.tabState.id, e);
@@ -357,31 +423,35 @@ export class TabComponent {
         this.syncInputFieldHeight();
     }
 
-    async handleSend() {
-        const inputField = this.element.querySelector('.input-field');
+    async handleSend(allowBlank = false, inputField = this.element.querySelector('.input-field')) {
         const data = inputField.value;
 
-        if (!data.trim() || !this.tabState.connected) {
+        if ((!allowBlank && !data.trim()) || !this.tabState.connected) {
             return;
         }
 
-        inputField.value = '';
+        this.element.querySelector('.input-field').value = '';
+        const composer = this.element.querySelector('.composer-field');
+        if (composer) composer.value = '';
         this.syncInputFieldHeight();
-        this.options.onSend?.(this.tabState.id, data);
+        const ending = LINE_ENDINGS[this.inputSettings.ending] || '\n';
+        this.options.onSend?.(this.tabState.id, data.replace(/(?:\r\n|\r|\n)$/, '') + ending);
+        inputField.focus();
     }
 
     syncInputFieldHeight() {
-        const inputField = this.element?.querySelector('.input-field');
-        if (!inputField) {
-            return;
+        for (const selector of ['.input-field', '.composer-field']) {
+            const field = this.element?.querySelector(selector);
+            if (!field) continue;
+            field.style.height = 'auto';
+            field.style.height = `${Math.min(field.scrollHeight, 180)}px`;
         }
-
-        inputField.style.height = 'auto';
-        inputField.style.height = `${Math.min(inputField.scrollHeight, 180)}px`;
     }
 
     updateConnectionState(connected) {
         this.tabState.connected = connected;
+        const composer = this.element.querySelector('.composer-field');
+        if (composer) composer.disabled = !connected;
 
         const statusDot = this.tabElement.querySelector('.tab-status');
         const inputStatus = this.element.querySelector('.input-bar .status-dot');
@@ -398,6 +468,7 @@ export class TabComponent {
             sendBtn.style.display = '';
             if (reconnectBtn) reconnectBtn.style.display = 'none';
             inputField.disabled = false;
+            if (this.element.style.display === 'block') inputField.focus();
             this.statusBarElements.portName.textContent = 'Connected';
         } else {
             statusDot?.classList.remove('connected');
@@ -407,6 +478,7 @@ export class TabComponent {
             sendBtn.style.display = 'none';
             if (reconnectBtn) reconnectBtn.style.display = '';
             inputField.disabled = true;
+            this.terminal?.endReceiveStream?.();
             this.statusBarElements.portName.textContent = 'Not Connected';
         }
 
@@ -461,6 +533,12 @@ export class TabComponent {
         if (active) {
             this.tabElement.classList.add('active');
             this.element.style.display = 'block';
+            this.inputSettings = { ...INPUT_DEFAULTS, ...loadFromLocalStorage(INPUT_KEY, {}) };
+            this.element.querySelectorAll('[data-input-setting]').forEach((select) => {
+                select.value = this.inputSettings[select.dataset.inputSetting];
+            });
+            const input = this.element.querySelector('.input-field');
+            if (this.tabState.connected) input?.focus();
         } else {
             this.tabElement.classList.remove('active');
             this.element.style.display = 'none';
@@ -1023,6 +1101,7 @@ export class TabComponent {
     }
 
     destroy() {
+        this.terminal?.endReceiveStream?.();
         if (this.element) {
             this.element.remove();
         }

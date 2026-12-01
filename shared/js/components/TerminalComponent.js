@@ -8,11 +8,14 @@ import {
 } from '../terminal/terminalEntries.js';
 import { findMatchingTriggerRules, normalizeTriggerRules } from '../terminal/triggerRules.js';
 import { assignEntryToTransactions } from '../terminal/transactions.js';
+import { SerialLineDecoder } from '../terminal/SerialLineDecoder.js';
 
 export class TerminalComponent {
     constructor(container, options = {}) {
         this.container = container;
         this.terminal = container;
+        this.viewport = options.viewport || container;
+        this.onPartialEntry = options.onPartialEntry;
         this.onSearchStateChange = options.onSearchStateChange || null;
         this.onTransactionsChange = options.onTransactionsChange || null;
         this.saveContent = typeof options.saveContent === 'function' ? options.saveContent : null;
@@ -22,8 +25,9 @@ export class TerminalComponent {
         this.lastLogLine = null;
         this.lineCount = 0;
         this.maxLines = options.maxLines ?? MAX_TERMINAL_LINES;
-        this.dataBuffers = new Map();
-        this.flushTimeoutIds = new Map();
+        this.rx = new SerialLineDecoder();
+        this.partialEntry = null;
+        this.flushTimer = null;
         this.entries = [];
         this.visibleEntries = [];
         this.transactions = [];
@@ -40,63 +44,48 @@ export class TerminalComponent {
     }
 
     appendData(data, type = 'rx') {
-        const normalizedText = this.normalizeNewlines(this.normalizeData(data));
-        return this.processBufferedData(normalizedText, type);
+        if (type !== 'rx') return [this.appendLine(this.normalizeData(data), type)];
+        const entries = [];
+        clearTimeout(this.flushTimer);
+        const chunk = data?.type === 'Buffer' ? Uint8Array.from(data.data) : data;
+        this.rx.write(Array.isArray(chunk) ? Uint8Array.from(chunk) : chunk, (line) => {
+            entries.push(this.publishReceivedLine(line));
+            this.partialEntry = null;
+        });
+        if (this.rx.cells.length || this.partialEntry) {
+            this.flushTimer = setTimeout(() => {
+                this.partialEntry = this.publishReceivedLine(this.rx.snapshot());
+                this.onPartialEntry?.(this.partialEntry);
+            }, 50);
+        }
+        return entries;
     }
 
     normalizeData(data) {
         return normalizeTerminalEntryText(data);
     }
 
-    normalizeNewlines(text) {
-        return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    publishReceivedLine(line) {
+        const entry = this.partialEntry;
+        if (!entry) return this.appendLine(line.text, 'rx', true, line.runs);
+        Object.assign(entry, line);
+        entry.triggerMatches = findMatchingTriggerRules(entry, this.triggerRules);
+        if (this.hasActiveFilters()) {
+            this.renderEntries();
+        } else {
+            const row = this.terminal.querySelector('[data-entry-id="' + entry.id + '"]');
+            if (row) row.replaceWith(this.createEntryRow(entry));
+        }
+        return entry;
     }
 
-    processBufferedData(text, type) {
-        const currentBuffer = this.dataBuffers.get(type) || '';
-        const combinedText = currentBuffer + text;
-        const parts = combinedText.split('\n');
-        
-        if (this.flushTimeoutIds.has(type)) {
-            clearTimeout(this.flushTimeoutIds.get(type));
-            this.flushTimeoutIds.delete(type);
-        }
-
-        const lastPart = parts.pop() || '';
-        this.dataBuffers.set(type, lastPart);
-        const appendedEntries = [];
-
-        parts.forEach((part) => {
-            const entry = this.appendLine(part, type, true);
-            if (entry) {
-                appendedEntries.push(entry);
-            }
-        });
-
-        if (lastPart) {
-            const timeoutId = setTimeout(() => {
-                const buffer = this.dataBuffers.get(type);
-                if (buffer) {
-                    const entry = this.appendLine(buffer, type, false);
-                    if (entry) {
-                        this.notifyTransactionsChange();
-                    }
-                    this.dataBuffers.set(type, '');
-                }
-                this.flushTimeoutIds.delete(type);
-            }, 50);
-            this.flushTimeoutIds.set(type, timeoutId);
-        }
-
-        return appendedEntries;
-    }
-
-    appendLine(text, type, hasNewline = true) {
+    appendLine(text, type, hasNewline = true, runs = []) {
         const entry = createTerminalEntry({
             text,
             type,
             timestamp: new Date()
         });
+        entry.runs = runs;
         const transactionResult = assignEntryToTransactions(entry, this.transactions, {
             windowMs: this.transactionWindowMs
         });
@@ -125,21 +114,11 @@ export class TerminalComponent {
             this.pruneOldLines();
         }
 
-        const line = this.createLineElement(entry.type);
-        line.dataset.entryId = entry.id;
-        line.classList.toggle('terminal-search-current', isCurrentMatch);
-        this.applyTriggerClasses(line, entry);
-
         if (this.lastLogLine && this.canAppendToLastLine(entry.type)) {
             const textNode = document.createTextNode(entry.text);
             this.lastLogLine.appendChild(textNode);
         } else if (entry.text.length > 0 || hasNewline) {
-            if (this.showTimestamps) {
-                const tsSpan = this.createTimestampSpan(entry.timestamp);
-                line.appendChild(tsSpan);
-            }
-            this.appendTriggerBadges(line, entry);
-            this.appendEntryText(line, entry, isCurrentMatch);
+            const line = this.createEntryRow(entry, isCurrentMatch);
             this.terminal.appendChild(line);
             this.lastLogLine = line;
             this.lineCount++;
@@ -152,18 +131,51 @@ export class TerminalComponent {
         this.maybeScrollToBottom();
     }
 
+    createEntryRow(entry, current = false) {
+        const row = this.createLineElement(entry.type);
+        row.dataset.entryId = entry.id;
+        row.classList.toggle('terminal-search-current', current);
+        this.applyTriggerClasses(row, entry);
+        if (this.showTimestamps) row.appendChild(this.createTimestampSpan(entry.timestamp));
+        this.appendTriggerBadges(row, entry);
+        this.appendEntryText(row, entry, current);
+        return row;
+    }
+
+    appendStyledText(parent, entry, start, end) {
+        const runs = entry.runs || [];
+        if (!runs.length) {
+            parent.appendChild(document.createTextNode(entry.text.slice(start, end)));
+            return;
+        }
+        runs.forEach((run, i) => {
+            const from = Math.max(start, run.start);
+            const to = Math.min(end, runs[i + 1]?.start ?? entry.text.length);
+            if (from >= to) return;
+            const value = entry.text.slice(from, to);
+            if (!Object.keys(run.style).length) {
+                parent.appendChild(document.createTextNode(value));
+                return;
+            }
+            const span = document.createElement('span');
+            Object.assign(span.style, run.style);
+            span.textContent = value;
+            parent.appendChild(span);
+        });
+    }
+
     appendEntryText(line, entry, isCurrentMatch) {
         const matchRanges = this.getEntryMatchRanges(entry);
 
         if (matchRanges.length === 0) {
-            line.appendChild(document.createTextNode(entry.text));
+            this.appendStyledText(line, entry, 0, entry.text.length);
             return;
         }
 
         let cursor = 0;
         matchRanges.forEach((range) => {
             if (range.start > cursor) {
-                line.appendChild(document.createTextNode(entry.text.slice(cursor, range.start)));
+                this.appendStyledText(line, entry, cursor, range.start);
             }
 
             const match = document.createElement('mark');
@@ -171,13 +183,13 @@ export class TerminalComponent {
             if (isCurrentMatch) {
                 match.classList.add('current');
             }
-            match.textContent = entry.text.slice(range.start, range.end);
+            this.appendStyledText(match, entry, range.start, range.end);
             line.appendChild(match);
             cursor = range.end;
         });
 
         if (cursor < entry.text.length) {
-            line.appendChild(document.createTextNode(entry.text.slice(cursor)));
+            this.appendStyledText(line, entry, cursor, entry.text.length);
         }
     }
 
@@ -238,7 +250,7 @@ export class TerminalComponent {
 
     maybeScrollToBottom() {
         if (this.autoScroll) {
-            scrollToBottom(this.terminal);
+            scrollToBottom(this.viewport);
         }
     }
 
@@ -246,8 +258,23 @@ export class TerminalComponent {
         return this.appendData(text, 'rx');
     }
 
+    finishReceivedLine() {
+        clearTimeout(this.flushTimer);
+        if (this.rx.cells.length || this.partialEntry) {
+            this.publishReceivedLine(this.rx.snapshot());
+        }
+        this.rx.resetLine();
+        this.partialEntry = null;
+    }
+
+    endReceiveStream() {
+        this.finishReceivedLine();
+        this.rx = new SerialLineDecoder();
+    }
+
     appendTransmitted(data) {
-        const text = this.normalizeData(data);
+        this.finishReceivedLine();
+        const text = this.normalizeData(data).replace(/(?:\r\n|\n|\r)$/, '');
         return this.appendLine(`> ${text}`, 'tx', true);
     }
 
@@ -264,7 +291,9 @@ export class TerminalComponent {
         this.terminal.innerHTML = '';
         this.lastLogLine = null;
         this.lineCount = 0;
-        this.dataBuffers.clear();
+        clearTimeout(this.flushTimer);
+        this.rx = new SerialLineDecoder();
+        this.partialEntry = null;
         this.entries = [];
         this.visibleEntries = [];
         this.transactions = [];
@@ -278,7 +307,7 @@ export class TerminalComponent {
     }
 
     getContent() {
-        return this.terminal.textContent || '';
+        return Array.from(this.terminal.children, row => row.textContent).join('\n');
     }
 
     getHTML() {
@@ -306,11 +335,11 @@ export class TerminalComponent {
     }
 
     scrollToTop() {
-        this.terminal.scrollTop = 0;
+        this.viewport.scrollTop = 0;
     }
 
     scrollToEnd() {
-        scrollToBottom(this.terminal);
+        scrollToBottom(this.viewport);
     }
 
     scrollToLine(lineNumber) {
