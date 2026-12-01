@@ -143,7 +143,7 @@ Choose your platform:
 - **macOS**: [Patterm-0.7.1-x64.dmg](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-x64.dmg) (Intel) or [Patterm-0.7.1-arm64.dmg](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-arm64.dmg) (Apple Silicon)
 - **Linux**: [Patterm-0.7.1-x64.AppImage](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-x64.AppImage) (x64), [Patterm-0.7.1-arm64.AppImage](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-arm64.AppImage) (ARM64), [Patterm-0.7.1-x64.deb](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-x64.deb) (x64), or [Patterm-0.7.1-arm64.deb](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-arm64.deb) (ARM64)
 
-**Web Version**: Open https://patterm.pages.dev/ in Chrome, Edge, or Opera (requires HTTPS or localhost)
+**Web Version**: Open https://patterm.pages.dev/ or https://oroliy.github.io/patterm/ in Chrome, Edge, or Opera (requires HTTPS or localhost)
 
 [View all releases](https://github.com/oroliy/patterm/releases)
 
@@ -203,50 +203,36 @@ npm start
 
 ```
 patterm/
-├── src/
-│   ├── main/           # Electron main process
-│   │   ├── main.js     # Application entry point
-│   │   └── window-manager.js  # Main window lifecycle helper
-│   ├── renderer/       # Electron renderer shell
-│   │   ├── index.html  # Main window HTML
-│   │   ├── main.js     # Desktop renderer bootstrap
-│   │   ├── connection-dialog.js  # Electron connection dialog bridge
-│   │   ├── ElectronConnectionDialog.js  # Desktop dialog wrapper over shared UI
-│   │   ├── services/   # Electron IPC-backed serial provider
-│   │   ├── debug-window.html  # Debug console UI
-│   │   └── styles.css  # Desktop shell styles
-│   ├── services/       # Business logic
-│   │   ├── serial-service.js  # Single serial port operations
-│   │   └── serial-service-manager.js  # Multi-connection management
-│   ├── shared/         # Shared code (desktop + web)
-│   │   ├── css/        # Common CSS variables and reset
-│   │   └── js/         # Shared utilities, app shell, and serial abstractions
-│   ├── generated/      # Generated build metadata
-│   └── web/            # Web version source (PWA)
-│       ├── js/         # Web app entry and components
-│       │   ├── components/  # UI components (ConnectionDialog, Tab, Terminal)
-│       │   ├── services/  # Web Serial API services
-│       │   └── utils/     # Utility modules
-│       └── css/        # Web-specific styles
-├── web/                # Web version entry and build config
-│   ├── index.html     # Web app HTML
-│   ├── vite.config.js  # Vite build configuration
-│   ├── public/        # Static assets
-│   └── tests/         # Playwright E2E tests
-├── scripts/           # Utility scripts
-├── tests/             # Jest test suites
+├── apps/
+│   ├── desktop/
+│   │   ├── main/       # Electron main process entry, IPC, and windows
+│   │   ├── renderer/   # Desktop renderer shell and Electron-only bridges
+│   │   └── services/   # Desktop serial services used by the main process
+│   └── web/
+│       ├── src/        # Web app entry and browser-only services
+│       ├── public/     # PWA assets (icons, manifest, service worker)
+│       ├── tests/      # Playwright Web E2E tests
+│       ├── index.html
+│       └── vite.config.js
+├── shared/
+│   ├── css/            # Shared styles used by desktop and web
+│   └── js/             # Shared app shell, UI components, helpers, terminal logic
+├── generated/          # Generated build metadata
+├── scripts/            # Utility scripts
+├── tests/              # Jest test suites
 ├── .github/workflows/  # CI/CD configuration
 ├── package.json
-├── AGENTS.md          # Development guidelines
-└── CLAUDE.md          # AI agent guidance
+├── AGENTS.md           # Development guidelines
+└── CLAUDE.md           # AI agent guidance
 ```
 
 ### Development Commands
 
 ```bash
 # Desktop App Development
-npm run dev            # Start development server with hot reload
-npm start              # Start Electron (no hot reload)
+npm run dev            # Start Electron desktop development mode directly
+npm run dev:renderer   # Print the renderer-loading note; no localhost:3000 server is needed
+npm start              # Start Electron with the same file-based renderer loading flow
 npm run dist           # Build distribution packages for current platform
 npm run dist:win       # Windows only
 npm run dist:mac       # macOS only
@@ -266,7 +252,7 @@ npm run test:electron  # Run Playwright Electron E2E tests
 npm run web:test       # Start Vite automatically and run Playwright web E2E tests
 npm run web:test:ci    # Run the CI headless web suite with the shared Playwright web server config
 npm run test:ci        # Run the local CI gate: lint + unit + web + Electron
-npm run lint           # Run linter
+npm run lint           # Run the repository lint gate for apps/, shared/, and tests/
 ```
 
 ### Testing
@@ -289,7 +275,16 @@ Jest now also instruments shared/Web frontend modules through the local transfor
 The current Jest coverage suite also exercises Web bootstrap flow plus Electron window helpers,
 so `npm run test:coverage` now passes the repository's global 50% coverage gate locally.
 
-Tag-based releases (`v*`) now wait for the Cloudflare Pages deploy job, then publish desktop artifacts to GitHub Releases. Pushes to `master` still deploy the Web PWA when Cloudflare secrets are configured.
+Tag-based releases (`v*`) now wait for the Cloudflare Pages deploy job, then publish desktop artifacts to GitHub Releases. Pushes to `master` can deploy the Web PWA through Cloudflare Pages or GitHub Pages.
+
+### GitHub Pages Deployment
+
+Live URL: https://oroliy.github.io/patterm/
+
+1. Open **GitHub -> Settings -> Pages**
+2. Set **Source** to **GitHub Actions**
+3. Push to `master` or run **Deploy Web PWA to GitHub Pages** manually
+4. Open `https://oroliy.github.io/patterm/`
 
 #### Quick E2E Test (Recommended)
 
@@ -371,13 +366,18 @@ npm test -- --testNamePattern="testName"
 
 ### Linting
 
-```bash
-# Run linter
-npm run lint
+`npm run lint` now runs the same repository-wide lint gate locally and in GitHub Actions.
+It scans `apps/`, `shared/`, and `tests/`, parses both CommonJS and ESM entry points, and
+fails with a non-zero exit code when it finds syntax errors, undefined references, or
+unused local bindings.
 
-# Auto-fix linting issues
-npm run lint -- --fix
+```bash
+# Run the same lint command used by CI
+npm run lint
 ```
+
+The lint runner is implemented in `scripts/lint.js`, so local runs and the CI `lint` job
+use the exact same checks and file coverage.
 
 ### Building for Distribution
 

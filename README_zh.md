@@ -140,7 +140,7 @@ npm run web:test     # 自动启动 Vite 并运行 Playwright E2E 测试
 - **macOS**：[Patterm-0.7.1-x64.dmg](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-x64.dmg)（Intel）或 [Patterm-0.7.1-arm64.dmg](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-arm64.dmg)（Apple Silicon）
 - **Linux**：[Patterm-0.7.1-x64.AppImage](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-x64.AppImage)（x64）、[Patterm-0.7.1-arm64.AppImage](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-arm64.AppImage)（ARM64）、[Patterm-0.7.1-x64.deb](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-x64.deb)（x64）或 [Patterm-0.7.1-arm64.deb](https://github.com/oroliy/patterm/releases/download/v0.7.1/Patterm-0.7.1-arm64.deb)（ARM64）
 
-**Web 版本**：在 Chrome、Edge 或 Opera 中打开 https://patterm.pages.dev/（需要 HTTPS 或 localhost）
+**Web 版本**：在 Chrome、Edge 或 Opera 中打开 https://patterm.pages.dev/ 或 https://oroliy.github.io/patterm/（需要 HTTPS 或 localhost）
 
 [查看所有版本](https://github.com/oroliy/patterm/releases)
 
@@ -200,33 +200,21 @@ npm start
 
 ```
 patterm/
-├── src/
-│   ├── main/           # Electron 主进程
-│   │   ├── main.js     # 应用入口点
-│   │   └── window-manager.js  # 主窗口生命周期辅助器
-│   ├── renderer/       # Electron 渲染层壳层
-│   │   ├── index.html  # 主窗口 HTML
-│   │   ├── main.js     # 桌面端渲染入口
-│   │   ├── connection-dialog.js    # Electron 连接对话框桥接
-│   │   ├── ElectronConnectionDialog.js  # 基于共享 UI 的桌面端对话框封装
-│   │   ├── services/   # 基于 IPC 的 Electron 串口提供者
-│   │   ├── debug-window.html  # 调试控制台 UI
-│   │   └── styles.css  # 桌面端壳层样式
-│   ├── services/       # 业务逻辑
-│   │   ├── serial-service.js  # 单个串口处理
-│   │   └── serial-service-manager.js  # 多连接管理
-│   ├── shared/         # 双端共享代码
-│   │   ├── css/        # 公共样式变量与基础样式
-│   │   └── js/         # 公共工具、应用壳层与串口提供者抽象
-│   ├── generated/      # 构建时生成的元数据
-│   └── web/            # Web 端源码（PWA）
-│       ├── js/         # Web 端入口与组件
-│       └── css/        # Web 端样式
-├── web/                # Web 端入口与构建配置
-│   ├── index.html      # Web 页面入口
-│   ├── vite.config.js  # Vite 配置
-│   ├── public/         # PWA 静态资源
-│   └── tests/          # Playwright E2E
+├── apps/
+│   ├── desktop/
+│   │   ├── main/       # Electron 主进程入口、IPC 与窗口管理
+│   │   ├── renderer/   # 桌面端渲染壳层与 Electron 专属桥接
+│   │   └── services/   # 主进程使用的桌面串口服务
+│   └── web/
+│       ├── src/        # Web 应用入口与浏览器专属服务
+│       ├── public/     # PWA 静态资源（图标、manifest、service worker）
+│       ├── tests/      # Playwright Web E2E
+│       ├── index.html
+│       └── vite.config.js
+├── shared/
+│   ├── css/            # 桌面端与 Web 共享样式
+│   └── js/             # 共享应用壳层、UI 组件、工具与终端逻辑
+├── generated/          # 构建时生成的元数据
 ├── tests/              # Jest 测试套件
 ├── .github/workflows/  # CI/CD 配置
 ├── package.json
@@ -237,10 +225,13 @@ patterm/
 ### 开发命令
 
 ```bash
-# 启动开发服务器（带热重载）
+# 启动桌面端开发模式（直接启动 Electron）
 npm run dev
 
-# 启动 Electron（无热重载）
+# 输出说明：当前桌面端不需要单独的 renderer dev server
+npm run dev:renderer
+
+# 以与当前桌面开发相同的文件加载方式启动 Electron
 npm start
 
 # 构建应用
@@ -262,7 +253,7 @@ npm run test:electron  # 运行 Electron Playwright E2E
 npm run web:test       # 自动启动 Vite 并运行 Web 端 Playwright E2E
 npm run web:test:ci    # 使用共享 Playwright Web 服务配置运行 CI 无头 Web 测试
 npm run test:ci        # 运行本地 CI 门禁：lint + 单元测试 + Web + Electron
-npm run lint           # 运行代码检查
+npm run lint           # 对 apps/、shared/、tests/ 执行仓库级 lint 门禁
 ```
 
 CI 现在会在构建和部署前强制通过四个阶段：
@@ -273,7 +264,16 @@ CI 现在会在构建和部署前强制通过四个阶段：
 
 Web CI 测试现在会断言真实 UI 流程：打开连接对话框、通过 `navigator.serial.requestPort()` 选择受控 mock 串口、建立连接、发送数据，并验证 TX/RX 内容确实显示在主终端区域。临时排障脚本不再进入 CI 路径。
 
-基于 Tag 的发布（`v*`）现在会先等待 Cloudflare Pages 部署完成，再向 GitHub Releases 发布桌面端构建产物。推送到 `master` 时，只要配置了 Cloudflare Secrets，Web PWA 仍会自动部署。
+基于 Tag 的发布（`v*`）现在会先等待 Cloudflare Pages 部署完成，再向 GitHub Releases 发布桌面端构建产物。推送到 `master` 时，Web PWA 可以通过 Cloudflare Pages 或 GitHub Pages 部署。
+
+### GitHub Pages 部署
+
+在线地址：https://oroliy.github.io/patterm/
+
+1. 打开 **GitHub -> Settings -> Pages**
+2. 将 **Source** 设置为 **GitHub Actions**
+3. 推送到 `master`，或手动运行 **Deploy Web PWA to GitHub Pages** 工作流
+4. 打开 `https://oroliy.github.io/patterm/`
 
 串口写入测试覆盖文本与二进制数据连续并发发送、桌面端写入回调，以及发送期间写入失败或手动停止工作流的情况。
 桌面端重连测试还会检查一次重试失败后，再次连接时收到的数据能否送达正确的标签页。
@@ -364,13 +364,17 @@ npm test -- --testNamePattern="testName"
 
 ### 代码检查
 
-```bash
-# 运行代码检查工具
-npm run lint
+`npm run lint` 现在会在本地和 GitHub Actions 中运行同一套仓库级 lint 门禁。
+它会覆盖 `apps/`、`shared/`、`tests/`，同时解析 CommonJS 与 ESM 文件，并在发现
+语法错误、未定义引用或未使用的局部绑定时返回非零退出码。
 
-# 自动修复代码检查问题
-npm run lint -- --fix
+```bash
+# 运行与 CI 完全一致的 lint 命令
+npm run lint
 ```
+
+该 lint 入口位于 `scripts/lint.js`，因此本地执行和 CI 的 `lint` job 使用的是
+完全相同的检查逻辑与目录覆盖范围。
 
 ### 构建分发版本
 

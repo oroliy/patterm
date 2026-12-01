@@ -15,7 +15,7 @@ describe('shared serial abstractions', () => {
             onSerialConnected: subscribe('connected'),
         };
         global.window = { electronAPI: api };
-        const { ElectronSerialProvider } = require('../src/renderer/services/IpcSerialProvider.js');
+        const { ElectronSerialProvider } = require('../apps/desktop/renderer/services/IpcSerialProvider.js');
         const provider = new ElectronSerialProvider();
         const receive = jest.fn();
         provider.on('data', receive);
@@ -36,7 +36,7 @@ describe('shared serial abstractions', () => {
     });
 
     test('BaseSerialProvider stores config and state safely', () => {
-        const { BaseSerialProvider } = require('../src/shared/js/serial/BaseSerialProvider.js');
+        const { BaseSerialProvider } = require('../shared/js/serial/BaseSerialProvider.js');
         const provider = new BaseSerialProvider();
 
         provider.setConfig({ baudRate: 9600, parity: 'even' });
@@ -53,7 +53,7 @@ describe('shared serial abstractions', () => {
     });
 
     test('BaseSerialProvider manages event listeners', () => {
-        const { BaseSerialProvider } = require('../src/shared/js/serial/BaseSerialProvider.js');
+        const { BaseSerialProvider } = require('../shared/js/serial/BaseSerialProvider.js');
         const provider = new BaseSerialProvider();
         const received = [];
         const callback = (payload) => received.push(payload);
@@ -67,7 +67,7 @@ describe('shared serial abstractions', () => {
     });
 
     test('normalizeSerialConfig merges defaults with overrides', () => {
-        const { normalizeSerialConfig } = require('../src/shared/js/serial/normalizeSerialConfig.js');
+        const { normalizeSerialConfig } = require('../shared/js/serial/normalizeSerialConfig.js');
 
         expect(normalizeSerialConfig({ baudRate: 57600, parity: 'odd' })).toEqual({
             baudRate: 57600,
