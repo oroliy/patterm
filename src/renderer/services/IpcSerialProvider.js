@@ -7,20 +7,24 @@ export class ElectronSerialProvider extends BaseSerialProvider {
     constructor() {
         super();
         this.tabId = null;
+        this._subscriptions = [];
+    }
 
-        this._handleData = (tabId, data) => {
+    _subscribe() {
+        if (this._subscriptions.length) return;
+        const onData = electronAPI.onSerialData((tabId, data) => {
             if (this.tabId === tabId) {
                 this.emit('data', data);
             }
-        };
+        });
 
-        this._handleError = (tabId, error) => {
+        const onError = electronAPI.onSerialError((tabId, error) => {
             if (this.tabId === tabId) {
                 this.emit('error', new Error(error));
             }
-        };
+        });
 
-        this._handleConnected = (tabId, connected) => {
+        const onConnected = electronAPI.onSerialConnected((tabId, connected) => {
             if (this.tabId === tabId) {
                 this.setConnected(connected);
                 if (!connected) {
@@ -29,11 +33,8 @@ export class ElectronSerialProvider extends BaseSerialProvider {
                     this.emit('open');
                 }
             }
-        };
-
-        this._unsubscribeData = electronAPI.onSerialData(this._handleData);
-        this._unsubscribeError = electronAPI.onSerialError(this._handleError);
-        this._unsubscribeConnected = electronAPI.onSerialConnected(this._handleConnected);
+        });
+        this._subscriptions = [onData, onError, onConnected];
     }
 
     async open(config, tabName) {
@@ -44,6 +45,7 @@ export class ElectronSerialProvider extends BaseSerialProvider {
         }
 
         this.tabId = result.tabId;
+        this._subscribe();
         this.setConfig(normalizedConfig);
         this.setConnected(true);
         this.emit('open', { config: normalizedConfig });
@@ -72,16 +74,22 @@ export class ElectronSerialProvider extends BaseSerialProvider {
         if (!config || !this.tabId) {
             throw new Error('No previous configuration found. Cannot reconnect.');
         }
-        const result = await electronAPI.reconnectSerial(this.tabId);
-        if (result) {
+        this._subscribe();
+        try {
+            if (!await electronAPI.reconnectSerial(this.tabId)) {
+                throw new Error('Failed to reconnect serial port');
+            }
             this.setConnected(true);
+        } catch (error) {
+            this.setConnected(false);
+            this.cleanup();
+            throw error;
         }
     }
 
     cleanup() {
-        this._unsubscribeData?.();
-        this._unsubscribeError?.();
-        this._unsubscribeConnected?.();
+        this._subscriptions.forEach((unsubscribe) => unsubscribe());
+        this._subscriptions = [];
     }
 }
 

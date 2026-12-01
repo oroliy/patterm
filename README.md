@@ -280,6 +280,7 @@ CI now enforces four stages before build and deploy:
 The Web CI suite now asserts the actual UI flow: open the connection dialog, select a mocked Web Serial port through `navigator.serial.requestPort()`, connect, send data, and verify TX/RX content renders in the main terminal area. Ad-hoc debug specs are kept out of the CI path.
 
 The serial write tests cover overlapping text and binary writes, desktop write callbacks, and workflows that fail or stop while sending.
+Desktop reconnection tests also check that incoming data reaches the correct tab after a failed retry.
 
 Jest now also instruments shared/Web frontend modules through the local transformer at
 `tests/support/frontend-transformer.js`, so coverage reports include UI modules such as
