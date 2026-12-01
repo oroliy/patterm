@@ -126,6 +126,27 @@ describe('SerialService', () => {
     });
 
     describe('write', () => {
+        test.each([null, new Error('device disconnected')])(
+            'uses the serial write callback to confirm TX (%s)', async (error) => {
+                const write = jest.fn();
+                service.port = { isOpen: true, write, close: (done) => done() };
+                jest.spyOn(service, 'writeToLog');
+
+                const result = service.write('AT');
+                expect(service.writeToLog).not.toHaveBeenCalled();
+                const [, confirmWrite] = write.mock.calls[0];
+                confirmWrite(error);
+
+                if (error) {
+                    await expect(result).rejects.toThrow('device disconnected');
+                    expect(service.writeToLog).not.toHaveBeenCalled();
+                } else {
+                    await expect(result).resolves.toBe(true);
+                    expect(service.writeToLog).toHaveBeenCalledWith('TX: AT\n');
+                }
+            },
+        );
+
         test('should throw error when port is not open', async () => {
             await expect(service.write('test')).rejects.toThrow('Port not open');
         });

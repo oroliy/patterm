@@ -164,13 +164,17 @@ export class WorkflowRunner {
                 return;
             }
 
+            const sendingState = this.state;
             try {
                 await this.send(step.payload);
             } catch (error) {
-                this.fail(error?.message || 'Failed to send workflow step');
+                if (this.state === sendingState) {
+                    this.fail(error?.message || 'Failed to send workflow step');
+                }
                 return;
             }
 
+            if (this.state !== sendingState) return;
             this.markStepComplete(step.id);
             await this.advance();
             return;

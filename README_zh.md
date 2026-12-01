@@ -275,6 +275,8 @@ Web CI 测试现在会断言真实 UI 流程：打开连接对话框、通过 `n
 
 基于 Tag 的发布（`v*`）现在会先等待 Cloudflare Pages 部署完成，再向 GitHub Releases 发布桌面端构建产物。推送到 `master` 时，只要配置了 Cloudflare Secrets，Web PWA 仍会自动部署。
 
+串口写入测试覆盖文本与二进制数据连续并发发送、桌面端写入回调，以及发送期间写入失败或手动停止工作流的情况。
+
 Jest 现在也会通过本地转换器 `tests/support/frontend-transformer.js` 为共享/Web 前端模块做插桩，
 因此覆盖率报告会纳入 `AppShell`、`TabComponent`、`TerminalComponent`、`terminalEntries` 等 UI 模块。
 当前 Jest 覆盖率套件也已经覆盖 Web 启动流程和 Electron 窗口辅助模块，

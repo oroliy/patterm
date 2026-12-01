@@ -122,7 +122,12 @@ class SerialService {
         }
 
         try {
-            this.port.write(data);
+            await new Promise((resolve, reject) => {
+                this.port.write(data, (error) => {
+                    if (error) reject(error);
+                    else resolve();
+                });
+            });
             this.writeToLog(`TX: ${data}\n`);
             return true;
         } catch (error) {

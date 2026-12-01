@@ -544,6 +544,36 @@ describe('AppShell behavior', () => {
         }));
     });
 
+    test('a rejected serial write fails the workflow before the next command', async () => {
+        const { AppShell } = require('../src/shared/js/app/AppShell.js');
+        const shell = new AppShell();
+        const write = jest.fn().mockRejectedValue(new Error('device disconnected'));
+        shell.tabManager.getTab.mockReturnValue({
+            connected: true,
+            service: { write },
+            terminal: { appendError: jest.fn(), appendTransmitted: jest.fn() },
+            workflows: [{
+                id: 'setup',
+                name: 'Setup',
+                steps: [
+                    { type: 'send', payload: 'AT' },
+                    { type: 'send', payload: 'ATZ' },
+                ],
+            }],
+        });
+
+        shell.startWorkflow('tab-1', 'setup');
+        await new Promise(setImmediate);
+
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(shell.tabManager.onDataSent).not.toHaveBeenCalled();
+        expect(shell.tabManager.updateWorkflowRuntime).toHaveBeenLastCalledWith(
+            'tab-1', expect.objectContaining({
+                status: 'failed', completedStepIds: [], error: 'device disconnected',
+            }),
+        );
+    });
+
     test('global search finds entries across tabs and jumps to the selected result', () => {
         const { AppShell } = require('../src/shared/js/app/AppShell.js');
         const shell = new AppShell();

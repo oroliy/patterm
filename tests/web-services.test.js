@@ -98,6 +98,39 @@ describe('web services', () => {
         ]);
     });
 
+    test('queues overlapping raw and UTF-8 writes on the same stream in order', async () => {
+        const { WebSerialProvider } = require('../src/web/js/services/SerialService.js');
+        const chunks = [];
+        const writable = new WritableStream({
+            write(chunk) { chunks.push(Array.from(chunk)); },
+        });
+        const provider = new WebSerialProvider();
+        provider.port = { writable };
+        provider.setConnected(true);
+
+        await Promise.all([
+            provider.writeRaw(Uint8Array.of(0, 255)),
+            provider.write('串'),
+            provider.write('AT'),
+        ]);
+
+        expect(chunks).toEqual([[0, 255], [0xe4, 0xb8, 0xb2], [65, 84]]);
+        expect(writable.locked).toBe(false);
+    });
+
+    test('releases the stream lock after a failed text write', async () => {
+        const { WebSerialProvider } = require('../src/web/js/services/SerialService.js');
+        const writable = new WritableStream({
+            write() { throw new Error('device disconnected'); },
+        });
+        const provider = new WebSerialProvider();
+        provider.port = { writable };
+        provider.setConnected(true);
+
+        await expect(provider.write('AT')).rejects.toThrow('device disconnected');
+        expect(writable.locked).toBe(false);
+    });
+
     test('WebSerialProvider covers unsupported, error, reconnect, and disconnect branches', async () => {
         const { debug } = require('../src/web/js/utils/debug.js');
         const {
@@ -151,7 +184,6 @@ describe('web services', () => {
             }),
         };
         provider.isConnected = true;
-        provider.writer = writer;
         provider.reader = reader;
         provider.readLoopController = { abort: jest.fn() };
 

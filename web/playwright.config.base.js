@@ -8,7 +8,7 @@ export const chromiumProject = {
 };
 
 export const defaultWebServer = {
-    command: 'exec npx vite --port 5173',
+    command: process.platform === 'win32' ? 'npx vite --port 5173' : 'exec npx vite --port 5173',
     url: 'https://localhost:5173',
     ignoreHTTPSErrors: true,
     timeout: 120 * 1000,

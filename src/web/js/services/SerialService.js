@@ -2,12 +2,20 @@ import { BaseSerialProvider } from '../../../shared/js/serial/BaseSerialProvider
 import { normalizeSerialConfig } from '../../../shared/js/serial/normalizeSerialConfig.js';
 import { debug } from '../utils/debug.js';
 
+function enqueueWrite(stream, bytes) {
+    const writer = stream.getWriter();
+    try {
+        return writer.write(bytes);
+    } finally {
+        writer.releaseLock();
+    }
+}
+
 export class WebSerialProvider extends BaseSerialProvider {
     constructor() {
         super();
         this.port = null;
         this.reader = null;
-        this.writer = null;
         this.readLoopController = null;
     }
 
@@ -126,39 +134,16 @@ export class WebSerialProvider extends BaseSerialProvider {
     }
 
     async write(data) {
-        debug.log('[WebSerialProvider] write() called with data:', data, 'isConnected:', this.isConnected, 'writable:', this.port?.writable);
-
-        if (!this.isConnected || !this.port?.writable) {
-            const error = this.isConnected ? 'Port not writable' : 'Port is not open. Call open() first.';
-            debug.error('[WebSerialProvider]', error);
-            throw new Error(error);
-        }
-
-        try {
-            const encoder = new TextEncoder();
-            const encodedData = encoder.encode(data);
-            const writer = this.port.writable.getWriter();
-            await writer.write(encodedData);
-            writer.releaseLock();
-            debug.log('[WebSerialProvider] Data written successfully');
-        } catch (error) {
-            debug.error('[WebSerialProvider] Write error:', error);
-            this.emit('error', error);
-            throw error;
-        }
+        return this.writeRaw(new TextEncoder().encode(data));
     }
 
     async writeRaw(bytes) {
         if (!this.isConnected || !this.port?.writable) {
-            throw new Error('Port is not open. Call open() first.');
-        }
-
-        if (!this.writer) {
-            this.writer = this.port.writable.getWriter();
+            throw new Error(this.isConnected ? 'Port not writable' : 'Port is not open. Call open() first.');
         }
 
         try {
-            await this.writer.write(bytes);
+            await enqueueWrite(this.port.writable, bytes);
         } catch (error) {
             this.emit('error', error);
             throw error;
@@ -183,20 +168,6 @@ export class WebSerialProvider extends BaseSerialProvider {
                 debug.error('[WebSerialProvider] Error releasing reader lock:', error);
             }
             this.reader = null;
-        }
-
-        if (this.writer) {
-            try {
-                debug.log('[WebSerialProvider] Releasing writer lock');
-                // Web Serial API's WritableStreamDefaultWriter does not have close(), 
-                // just releaseLock().
-                if (typeof this.writer.releaseLock === 'function') {
-                    this.writer.releaseLock();
-                }
-            } catch (error) {
-                debug.error('[WebSerialProvider] Error releasing writer lock:', error);
-            }
-            this.writer = null;
         }
 
         if (this.port) {

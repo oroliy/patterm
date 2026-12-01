@@ -46,7 +46,7 @@ module.exports = {
     process(sourceText, sourcePath) {
         exportNames.length = 0;
 
-        if (!sourcePath.includes('/src/')) {
+        if (!/[\\/]src[\\/]/.test(sourcePath)) {
             return { code: sourceText };
         }
 

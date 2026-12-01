@@ -216,24 +216,24 @@ export class AppShell {
     }
 
     async sendData(tabId, data) {
-        const tab = this.tabManager.getTab(tabId);
-        if (!tab || !tab.service) {
-            return;
-        }
-
         try {
-            await tab.service.write(data);
-            const entry = tab.terminal.appendTransmitted(data);
-            this.tabManager.onDataSent(tabId, data);
-
-            const component = this.tabComponents.get(tabId);
-            if (component) {
-                component.updateStatusBar();
-            }
-            this.handleWorkflowEntries(tabId, entry ? [entry] : []);
+            await this.transmitData(tabId, data);
         } catch (error) {
-            tab.terminal.appendError(error.message);
+            this.tabManager.getTab(tabId)?.terminal?.appendError(error.message);
         }
+    }
+
+    async transmitData(tabId, data) {
+        const tab = this.tabManager.getTab(tabId);
+        if (!tab?.service) {
+            throw new Error('Port is not connected');
+        }
+
+        await tab.service.write(data);
+        const entry = tab.terminal.appendTransmitted(data);
+        this.tabManager.onDataSent(tabId, data);
+        this.tabComponents.get(tabId)?.updateStatusBar();
+        this.handleWorkflowEntries(tabId, entry ? [entry] : []);
     }
 
     closeTab(tabId) {
@@ -1134,7 +1134,7 @@ export class AppShell {
         this.stopWorkflow(tabId, 'Replaced by a new workflow run');
 
         const runner = new WorkflowRunner(workflow, {
-            send: async (payload) => this.sendData(tabId, payload),
+            send: (payload) => this.transmitData(tabId, payload),
             onStateChange: (runtime) => {
                 const nextRuntime = this.tabManager.updateWorkflowRuntime(tabId, runtime);
                 this.tabComponents.get(tabId)?.updateWorkflowRuntime(nextRuntime);
