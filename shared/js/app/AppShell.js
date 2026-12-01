@@ -105,7 +105,11 @@ export class AppShell {
         const component = new TabComponent(tabState, {
             onClose: (tabId) => this.closeTab(tabId),
             onSwitch: (tabId) => this.switchTab(tabId),
-            onSend: (tabId, data) => this.sendData(tabId, data),
+            onSend: (tabId, data, display, prompt) => this.sendData(tabId, data, display, prompt),
+            onShellInput: (tabId, data) => this.sendData(tabId, data, null),
+            onTabMenu: this.getTabHeaderMenuItems && ((tabId, event) => {
+                this.showContextMenu(event, this.getTabHeaderMenuItems(tabId));
+            }),
             onPartialEntry: (entry) => this.handleWorkflowEntries(tabState.id, [entry]),
             onClear: (tabId) => this.clearTerminal(tabId),
             onContextMenu: (tabId, event) => this.showTabContextMenu(tabId, event),
@@ -170,6 +174,7 @@ export class AppShell {
         const component = this.tabComponents.get(tabId);
         if (component) {
             const entries = component.terminal.appendData(data, 'rx');
+            component.updateShellCompletion?.();
             component.updateStatusBar();
             this.handleWorkflowEntries(tabId, entries);
         }
@@ -222,22 +227,30 @@ export class AppShell {
         this.persistSession();
     }
 
-    async sendData(tabId, data) {
+    async sendData(tabId, data, display = data, prompt) {
         try {
-            await this.transmitData(tabId, data);
+            await this.transmitData(tabId, data, display, prompt);
+            return true;
         } catch (error) {
             this.tabManager.getTab(tabId)?.terminal?.appendError(error.message);
+            return false;
         }
     }
 
-    async transmitData(tabId, data) {
+    async transmitData(tabId, data, display = data, prompt) {
         const tab = this.tabManager.getTab(tabId);
         if (!tab?.service) {
             throw new Error('Port is not connected');
         }
 
-        await tab.service.write(data);
-        const entry = tab.terminal.appendTransmitted(data);
+        const echo = display === null ? null : tab.terminal.expectCommandEcho?.(display, prompt);
+        try {
+            await tab.service.write(data);
+        } catch (error) {
+            tab.terminal.cancelCommandEcho?.(echo);
+            throw error;
+        }
+        const entry = display === null ? null : tab.terminal.appendTransmitted(display);
         this.tabManager.onDataSent(tabId, data);
         this.tabComponents.get(tabId)?.updateStatusBar();
         this.handleWorkflowEntries(tabId, entry ? [entry] : []);
@@ -368,8 +381,12 @@ export class AppShell {
         });
 
         this.contextMenu.style.display = 'block';
-        this.contextMenu.style.left = `${event.pageX}px`;
-        this.contextMenu.style.top = `${event.pageY}px`;
+        const x = event.clientX ?? event.pageX;
+        const y = event.clientY ?? event.pageY;
+        const maxX = (globalThis.innerWidth ?? Infinity) - (this.contextMenu.offsetWidth || 0);
+        const maxY = (globalThis.innerHeight ?? Infinity) - (this.contextMenu.offsetHeight || 0);
+        this.contextMenu.style.left = `${Math.max(0, Math.min(x, maxX))}px`;
+        this.contextMenu.style.top = `${Math.max(0, Math.min(y, maxY))}px`;
     }
 
     hideContextMenu() {
@@ -500,6 +517,11 @@ export class AppShell {
     }
 
     handleGlobalKeydown(event) {
+        if (event.key === 'Escape' && this.contextMenu?.style.display === 'block') {
+            event.preventDefault();
+            this.hideContextMenu();
+            return;
+        }
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             this.toggleCommandPalette();

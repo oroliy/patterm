@@ -3,6 +3,8 @@
 ## Upcoming
 
 ### Terminal
+- Exact device command echoes can be hidden or shown. A single setting swaps the send and newline shortcuts.
+- Added shell-driven Tab completion and a connection-tab context menu in the Web app.
 - Type in the terminal and press Enter to send. The optional input bar includes shortcut and line-ending settings.
 - ANSI colors, command headers, and in-place progress keep serial output readable.
 

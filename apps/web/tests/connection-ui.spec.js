@@ -27,6 +27,10 @@ test.describe('Patterm Web - Connection UI', () => {
                                 const decoder = new TextDecoder();
                                 const text = decoder.decode(chunk);
                                 window.serialWrites.push(text);
+                                if (window.replyToWrite) {
+                                    window.replyToWrite(text);
+                                    return;
+                                }
                                 if (controller) {
                                     controller.enqueue(new TextEncoder().encode(`Echo: ${text}\n`));
                                 }
@@ -102,8 +106,7 @@ test.describe('Patterm Web - Connection UI', () => {
         const composer = page.getByRole('textbox', { name: 'Command in input bar' });
         await expect(composer).toHaveValue('one\ntwo');
         await page.getByLabel('Line ending').selectOption('CRLF');
-        await page.locator('[data-input-setting="enter"]').selectOption('newline');
-        await page.locator('[data-input-setting="modifiedEnter"]').selectOption('send');
+        await page.getByLabel('Send with').selectOption('modifiedEnter');
         await composer.press('Enter');
         await composer.press('Control+Enter');
         await expect.poll(() => page.evaluate(() => window.serialWrites.at(-1))).toBe('one\ntwo\r\n');
@@ -115,7 +118,99 @@ test.describe('Patterm Web - Connection UI', () => {
         await expect(bar).toBeHidden();
         await toggle.click();
         await expect(page.getByLabel('Line ending')).toHaveValue('CRLF');
-        await expect(page.locator('[data-input-setting="enter"]')).toHaveValue('newline');
+        await expect(page.getByLabel('Send with')).toHaveValue('modifiedEnter');
+    });
+
+    test('hides only the first exact echo and remembers the display preference', async ({ page }) => {
+        await page.goto('https://localhost:5173/');
+        await page.click('#new-tab-btn');
+        await page.click('#select-port-btn');
+        await page.click('#connect-btn');
+        await page.evaluate(() => {
+            window.replyToWrite = () => {
+                window.receiveSerial('pw');
+                window.receiveSerial('d\r\n/root\r\npwd\r\nroot@OpenWrt:~# ');
+            };
+        });
+        const editor = page.getByRole('textbox', { name: 'Terminal command' });
+        await editor.fill('pwd');
+        await editor.press('Enter');
+        const rx = page.locator('.rx-data:visible');
+        await expect(rx).toHaveCount(3);
+        await expect(rx.nth(0)).toContainText('/root');
+        await expect(rx.nth(1)).toContainText('pwd');
+        await expect(rx.nth(2)).toContainText('root@OpenWrt:~#');
+        await page.click('.input-toggle');
+        const checkbox = page.getByLabel('Hide command echo');
+        await expect(checkbox).toBeChecked();
+        await checkbox.uncheck();
+        await expect(rx).toHaveCount(4);
+        await expect(rx.first()).toContainText('pwd');
+        await checkbox.check();
+        await expect(rx).toHaveCount(3);
+        await checkbox.uncheck();
+        await page.reload();
+        await page.click('.input-toggle');
+        await expect(checkbox).not.toBeChecked();
+    });
+
+    test('Tab completes from shell echoes and submits only the unsent part', async ({ page }) => {
+        await page.goto('https://localhost:5173/');
+        await page.click('#new-tab-btn');
+        await page.click('#select-port-btn');
+        await page.click('#connect-btn');
+        await page.click('.input-toggle');
+        const editor = page.locator('.composer-field');
+        await page.evaluate(() => {
+            window.replyToWrite = wire => {
+                if (wire === 'cat /et\t') window.receiveSerial('cat /et');
+            };
+            window.receiveSerial('shell$ ');
+        });
+        await expect(page.locator('.rx-data')).toContainText('shell$');
+        await editor.fill('cat /et');
+        await editor.press('Tab');
+        await expect.poll(() => page.evaluate(() => window.serialWrites)).toEqual(['cat /et\t']);
+        await page.evaluate(() => window.receiveSerial('c/'));
+        await expect(editor).toHaveValue('cat /etc/');
+        await editor.press('Tab');
+        await editor.pressSequentially('hosts');
+        await editor.press('Enter');
+        await expect.poll(() => page.evaluate(() => window.serialWrites)).toEqual([
+            'cat /et\t', '\t', 'hosts\n',
+        ]);
+        await expect(page.locator('.tx-data')).toHaveCount(1);
+        await expect(page.locator('.tx-data')).toContainText('cat /etc/hosts');
+    });
+
+    test('header menu acts on a background tab and persists its new name', async ({ page }) => {
+        await page.goto('https://localhost:5173/');
+        for (const name of ['First', 'Second']) {
+            await page.click('#new-tab-btn');
+            await page.click('#select-port-btn');
+            await page.locator('#tab-name').fill(name);
+            await page.click('#connect-btn');
+        }
+        const tabs = page.locator('#tabs-container .tab');
+        await tabs.first().click({ button: 'right' });
+        const menu = page.locator('#context-menu');
+        await expect(menu).toBeVisible();
+        page.once('dialog', dialog => dialog.accept('Console A'));
+        await menu.getByText('Rename Tab', { exact: true }).click();
+        await expect(tabs.first()).toContainText('Console A');
+        await expect(tabs.last()).toHaveClass(/active/);
+        await tabs.first().click({ button: 'right' });
+        await menu.getByText('Disconnect', { exact: true }).click();
+        await tabs.first().click({ button: 'right' });
+        await expect(menu.getByText('Reconnect', { exact: true })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+        await page.reload();
+        await expect(tabs.first()).toContainText('Console A');
+        await tabs.first().click({ button: 'right' });
+        await menu.getByText('Close Tab', { exact: true }).click();
+        await expect(tabs).toHaveCount(1);
+        await expect(tabs.first()).toContainText('Second');
     });
 
     test('shows colored listings, updates a progress line, and keeps search readable', async ({ page }) => {

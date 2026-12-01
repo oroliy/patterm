@@ -159,6 +159,24 @@ class PattermApp extends AppShell {
         }
     }
 
+    getTabHeaderMenuItems(tabId) {
+        const tab = this.tabManager.getTab(tabId);
+        if (!tab) return [];
+        return [
+            { label: 'Rename Tab', action: () => {
+                const name = window.prompt('Tab name', tab.name)?.trim();
+                if (!name) return;
+                this.tabManager.renameTab(tabId, name);
+                this.tabComponents.get(tabId)?.setName(name);
+                this.persistSession();
+            } },
+            { label: tab.connected ? 'Disconnect' : 'Reconnect', action: () =>
+                tab.connected ? this.tabManager.disconnectTab(tabId) : this.reconnectTab(tabId) },
+            ...this.getTabContextMenuItems(tabId),
+            { label: 'Close Tab', action: () => this.closeTab(tabId) },
+        ];
+    }
+
     getTabContextMenuItems(tabId) {
         return [
             { label: 'Clear Screen', action: () => this.clearTerminal(tabId) },

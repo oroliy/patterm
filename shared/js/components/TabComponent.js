@@ -3,7 +3,7 @@ import { formatTime, formatDuration, formatBytes, formatRate } from '../helpers.
 import { debug } from '../debug.js';
 import { loadFromLocalStorage, saveToLocalStorage } from '../utils.js';
 
-const INPUT_DEFAULTS = { enter: 'send', modifiedEnter: 'newline', ending: 'LF' };
+const INPUT_DEFAULTS = { sendKey: 'enter', hideEcho: true, ending: 'LF' };
 const LINE_ENDINGS = { LF: '\n', CR: '\r', CRLF: '\r\n' };
 const INPUT_KEY = 'patterm-terminal-input';
 
@@ -17,6 +17,7 @@ export class TabComponent {
         this.statusBarElements = {};
         this.transactionFilter = 'all';
         this.inputSettings = { ...INPUT_DEFAULTS };
+        this.completion = null;
     }
 
     create() {
@@ -172,8 +173,8 @@ export class TabComponent {
                         <button type="button" class="send-btn btn btn-primary" ${this.tabState.connected ? '' : 'style="display: none;"'}>Send</button>
                     </div>
                     <div class="input-options">
-                        <label>Enter <select data-input-setting="enter"><option value="send">Send</option><option value="newline">New line</option></select></label>
-                        <label>Ctrl/⌘ + Enter <select data-input-setting="modifiedEnter"><option value="newline">New line</option><option value="send">Send</option></select></label>
+                        <label>Send with <select data-input-setting="sendKey"><option value="enter">Enter</option><option value="modifiedEnter">Ctrl/⌘ + Enter</option></select></label>
+                        <label><input type="checkbox" data-input-setting="hideEcho"> Hide command echo</label>
                         <label>Line ending <select data-input-setting="ending"><option>LF</option><option>CRLF</option><option>CR</option></select></label>
                     </div>
                 </div>
@@ -280,6 +281,12 @@ export class TabComponent {
         this.tabElement.addEventListener('click', () => {
             this.options.onSwitch?.(this.tabState.id);
         });
+        if (this.options.onTabMenu) {
+            this.tabElement.addEventListener('contextmenu', event => {
+                event.preventDefault();
+                this.options.onTabMenu(this.tabState.id, event);
+            });
+        }
 
         const sendBtn = this.element.querySelector('.send-btn');
         const reconnectBtn = this.element.querySelector('.reconnect-btn');
@@ -300,12 +307,26 @@ export class TabComponent {
             this.syncInputFieldHeight();
         };
         const onKey = (e, editor) => {
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
+                this.tabState.connected && this.options.onShellInput && !/[\r\n]/.test(editor.value)) {
+                e.preventDefault();
+                this.requestShellCompletion(editor);
+                return;
+            }
+            if (e.key === 'Escape' && this.completion) {
+                e.preventDefault();
+                this.completion = null;
+                this.options.onShellInput(this.tabState.id, '\x03');
+                editor.value = '';
+                syncDraft(editor);
+                return;
+            }
             if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.altKey) return;
-            const action = (e.ctrlKey || e.metaKey)
-                ? this.inputSettings.modifiedEnter : this.inputSettings.enter;
+            const key = e.ctrlKey || e.metaKey ? 'modifiedEnter' : 'enter';
             if (e.shiftKey) return;
             e.preventDefault();
-            if (action === 'send') {
+            if (key === this.inputSettings.sendKey) {
                 if (!e.repeat) this.handleSend(true, editor);
             } else {
                 editor.setRangeText('\n', editor.selectionStart, editor.selectionEnd, 'end');
@@ -329,7 +350,12 @@ export class TabComponent {
         });
         this.element.querySelectorAll('[data-input-setting]').forEach((select) => {
             select.addEventListener('change', () => {
-                this.inputSettings[select.dataset.inputSetting] = select.value;
+                if (select.dataset.inputSetting === 'hideEcho') {
+                    this.inputSettings.hideEcho = select.checked;
+                    this.terminal.setHideEcho(select.checked);
+                } else {
+                    this.inputSettings[select.dataset.inputSetting] = select.value;
+                }
                 saveToLocalStorage(INPUT_KEY, this.inputSettings);
             });
         });
@@ -423,6 +449,47 @@ export class TabComponent {
         this.syncInputFieldHeight();
     }
 
+    shellEdit(text) {
+        const remote = this.completion.remote;
+        if (text.startsWith(remote)) return text.slice(remote.length);
+        return '\x05\x15' + text;
+    }
+
+    async requestShellCompletion(editor) {
+        const prefix = editor.value.slice(0, editor.selectionStart);
+        if (!this.completion) {
+            this.completion = { prompt: this.terminal.rx.snapshot().text, remote: '' };
+            this.terminal.finishReceivedLine();
+        }
+        const state = this.completion;
+        const wire = this.shellEdit(prefix) + '\t';
+        state.remote = prefix;
+        const ok = await this.options.onShellInput(this.tabState.id, wire);
+        if (!ok && this.completion === state) this.completion = null;
+    }
+
+    updateShellCompletion() {
+        const state = this.completion;
+        if (!state) return;
+        const line = this.terminal.rx.snapshot().text;
+        const echoed = state.prompt && line.startsWith(state.prompt)
+            ? line.slice(state.prompt.length) : line;
+        const old = state.remote;
+        if (!echoed.startsWith(old) || echoed === old || (!old && !state.prompt)) return;
+        state.remote = echoed;
+        const extra = echoed.length - old.length;
+        for (const selector of ['.input-field', '.composer-field']) {
+            const editor = this.element.querySelector(selector);
+            if (!editor.value.startsWith(old)) continue;
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+            editor.value = echoed + editor.value.slice(old.length);
+            editor.setSelectionRange(start < old.length ? start : start + extra,
+                end < old.length ? end : end + extra);
+        }
+        this.syncInputFieldHeight();
+    }
+
     async handleSend(allowBlank = false, inputField = this.element.querySelector('.input-field')) {
         const data = inputField.value;
 
@@ -435,7 +502,15 @@ export class TabComponent {
         if (composer) composer.value = '';
         this.syncInputFieldHeight();
         const ending = LINE_ENDINGS[this.inputSettings.ending] || '\n';
-        this.options.onSend?.(this.tabState.id, data.replace(/(?:\r\n|\r|\n)$/, '') + ending);
+        const command = data.replace(/(?:\r\n|\r|\n)$/, '');
+        if (this.completion) {
+            const wire = this.shellEdit(command) + ending;
+            const prompt = this.completion.prompt;
+            this.completion = null;
+            this.options.onSend?.(this.tabState.id, wire, command + ending, prompt);
+        } else {
+            this.options.onSend?.(this.tabState.id, command + ending);
+        }
         inputField.focus();
     }
 
@@ -449,6 +524,7 @@ export class TabComponent {
     }
 
     updateConnectionState(connected) {
+        if (!connected) this.completion = null;
         this.tabState.connected = connected;
         const composer = this.element.querySelector('.composer-field');
         if (composer) composer.disabled = !connected;
@@ -533,9 +609,16 @@ export class TabComponent {
         if (active) {
             this.tabElement.classList.add('active');
             this.element.style.display = 'block';
-            this.inputSettings = { ...INPUT_DEFAULTS, ...loadFromLocalStorage(INPUT_KEY, {}) };
+            const saved = loadFromLocalStorage(INPUT_KEY, {}) || {};
+            this.inputSettings = {
+                sendKey: saved.sendKey ?? (saved.enter === 'newline' ? 'modifiedEnter' : 'enter'),
+                ending: saved.ending ?? INPUT_DEFAULTS.ending,
+                hideEcho: saved.hideEcho ?? INPUT_DEFAULTS.hideEcho,
+            };
+            this.terminal?.setHideEcho?.(this.inputSettings.hideEcho);
             this.element.querySelectorAll('[data-input-setting]').forEach((select) => {
-                select.value = this.inputSettings[select.dataset.inputSetting];
+                if (select.type === 'checkbox') select.checked = this.inputSettings.hideEcho;
+                else select.value = this.inputSettings[select.dataset.inputSetting];
             });
             const input = this.element.querySelector('.input-field');
             if (this.tabState.connected) input?.focus();

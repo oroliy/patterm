@@ -27,6 +27,8 @@ export class TerminalComponent {
         this.maxLines = options.maxLines ?? MAX_TERMINAL_LINES;
         this.rx = new SerialLineDecoder();
         this.partialEntry = null;
+        this.expectedEchoes = [];
+        this.hideEcho = true;
         this.flushTimer = null;
         this.entries = [];
         this.visibleEntries = [];
@@ -49,7 +51,7 @@ export class TerminalComponent {
         clearTimeout(this.flushTimer);
         const chunk = data?.type === 'Buffer' ? Uint8Array.from(data.data) : data;
         this.rx.write(Array.isArray(chunk) ? Uint8Array.from(chunk) : chunk, (line) => {
-            entries.push(this.publishReceivedLine(line));
+            entries.push(this.publishReceivedLine(line, true));
             this.partialEntry = null;
         });
         if (this.rx.cells.length || this.partialEntry) {
@@ -65,10 +67,18 @@ export class TerminalComponent {
         return normalizeTerminalEntryText(data);
     }
 
-    publishReceivedLine(line) {
+    publishReceivedLine(line, complete = false) {
+        const expected = this.expectedEchoes[0];
+        const echo = Boolean(complete && expected && Date.now() <= expected.expires &&
+            (expected.lines[0] === line.text || expected.prompt + expected.lines[0] === line.text));
+        if (expected && complete) {
+            if (echo) expected.lines.shift();
+            expected.prompt = '';
+            if (!echo || !expected.lines.length) this.expectedEchoes.shift();
+        }
         const entry = this.partialEntry;
-        if (!entry) return this.appendLine(line.text, 'rx', true, line.runs);
-        Object.assign(entry, line);
+        if (!entry) return this.appendLine(line.text, 'rx', true, line.runs, echo);
+        Object.assign(entry, line, { commandEcho: echo });
         entry.triggerMatches = findMatchingTriggerRules(entry, this.triggerRules);
         if (this.hasActiveFilters()) {
             this.renderEntries();
@@ -79,13 +89,14 @@ export class TerminalComponent {
         return entry;
     }
 
-    appendLine(text, type, hasNewline = true, runs = []) {
+    appendLine(text, type, hasNewline = true, runs = [], commandEcho = false) {
         const entry = createTerminalEntry({
             text,
             type,
             timestamp: new Date()
         });
         entry.runs = runs;
+        entry.commandEcho = commandEcho;
         const transactionResult = assignEntryToTransactions(entry, this.transactions, {
             windowMs: this.transactionWindowMs
         });
@@ -134,6 +145,7 @@ export class TerminalComponent {
     createEntryRow(entry, current = false) {
         const row = this.createLineElement(entry.type);
         row.dataset.entryId = entry.id;
+        row.hidden = Boolean(this.hideEcho && entry.commandEcho);
         row.classList.toggle('terminal-search-current', current);
         this.applyTriggerClasses(row, entry);
         if (this.showTimestamps) row.appendChild(this.createTimestampSpan(entry.timestamp));
@@ -269,11 +281,32 @@ export class TerminalComponent {
 
     endReceiveStream() {
         this.finishReceivedLine();
+        this.expectedEchoes = [];
         this.rx = new SerialLineDecoder();
     }
 
+    expectCommandEcho(data, prompt) {
+        if (prompt === undefined) this.finishReceivedLine();
+        const text = this.normalizeData(data).replace(/(?:\r\n|\n|\r)$/, '');
+        if (!text) return null;
+        const lines = text.split(/\r\n|\n|\r/);
+        const expected = { lines, prompt: prompt || '', expires: Date.now() + 5000 };
+        this.expectedEchoes = this.expectedEchoes.filter(item => item.expires >= Date.now());
+        this.expectedEchoes.push(expected);
+        return expected;
+    }
+
+    cancelCommandEcho(expected) {
+        this.expectedEchoes = this.expectedEchoes.filter(item => item !== expected);
+    }
+
+    setHideEcho(enabled) {
+        if (this.hideEcho === enabled) return;
+        this.hideEcho = enabled;
+        this.renderEntries();
+    }
+
     appendTransmitted(data) {
-        this.finishReceivedLine();
         const text = this.normalizeData(data).replace(/(?:\r\n|\n|\r)$/, '');
         return this.appendLine(`> ${text}`, 'tx', true);
     }
@@ -289,6 +322,7 @@ export class TerminalComponent {
 
     clear() {
         this.terminal.innerHTML = '';
+        this.expectedEchoes = [];
         this.lastLogLine = null;
         this.lineCount = 0;
         clearTimeout(this.flushTimer);
@@ -307,7 +341,7 @@ export class TerminalComponent {
     }
 
     getContent() {
-        return Array.from(this.terminal.children, row => row.textContent).join('\n');
+        return Array.from(this.terminal.children).filter(row => !row.hidden).map(row => row.textContent).join('\n');
     }
 
     getHTML() {
@@ -572,7 +606,8 @@ export class TerminalComponent {
         this.lastLogLine = null;
         this.lineCount = 0;
 
-        this.visibleEntries = filterTerminalEntries(this.entries, this.filters);
+        this.visibleEntries = filterTerminalEntries(this.entries, this.filters)
+            .filter(entry => !this.hideEcho || !entry.commandEcho);
         const totalMatches = this.visibleEntries.length;
 
         if (totalMatches === 0) {
@@ -621,7 +656,8 @@ export class TerminalComponent {
             };
         }
 
-        this.visibleEntries = filterTerminalEntries(this.entries, this.filters);
+        this.visibleEntries = filterTerminalEntries(this.entries, this.filters)
+            .filter(entry => !this.hideEcho || !entry.commandEcho);
         const entryIndex = this.visibleEntries.findIndex((entry) => entry.id === entryId);
         if (entryIndex === -1) {
             this.renderEntries();

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Exact device command echoes can be hidden or shown. A single setting swaps the send and newline shortcuts.
+- Added Web connection-tab context actions and shell-driven Tab completion from the inline editor and input bar.
+
 - Added direct terminal editing, a collapsible command bar, configurable Enter shortcuts and serial line endings.
 - Render ANSI-colored device output with command dividers and support in-place serial progress updates.
 

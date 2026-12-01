@@ -94,6 +94,7 @@ apps/
 - Clear logs with `Ctrl/Cmd + L`
 
 **5. Context Menus**
+- Web tab headers operate on the clicked tab ID, including when another tab is active.
 - Context menus are rendered in the shared renderer UI instead of being delegated to legacy BrowserView tabs
 - Save/export actions must route through environment-specific handlers so Electron uses native dialogs and Web uses browser downloads
 
