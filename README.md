@@ -426,6 +426,8 @@ This project uses GitHub Actions for continuous integration:
 
 - **Triggers**: Push to master, pull requests, tags
 - **Platforms**: Ubuntu, macOS, Windows
+- Web E2E, Electron E2E, and the GitHub Pages CI gate use `ubuntu-24.04` so Playwright can install Chromium dependencies. Other Linux jobs use `ubuntu-latest`.
+- Windows packaging uses `windows-2022` so node-gyp can rebuild the native serial port bindings with Visual Studio 2022.
 - **Node version**: 20.x
 - **Actions**: Lint, Build, Test, Release
 - **Artifacts**: Build artifacts retained for 7 days
