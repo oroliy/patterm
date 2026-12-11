@@ -62,7 +62,7 @@ jobs:
 
   web-test:
     name: Web E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: lint
     timeout-minutes: 10
 
@@ -86,7 +86,7 @@ jobs:
 
   electron-test:
     name: Electron E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: lint
 
     steps:
@@ -116,7 +116,7 @@ jobs:
 
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: [ubuntu-latest, windows-2022, macos-15-intel]
 
     steps:
     - uses: actions/checkout@v6

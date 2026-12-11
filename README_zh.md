@@ -423,6 +423,8 @@ Electron Builder 配置为创建平台特定的安装程序：
 
 - **触发条件**：推送到 master、拉取请求、标签
 - **平台**：Ubuntu、macOS、Windows
+- Web E2E、Electron E2E 和 GitHub Pages 部署前的 CI 检查使用 `ubuntu-24.04`，以便 Playwright 安装 Chromium 依赖。其他 Linux 作业使用 `ubuntu-latest`。
+- Windows 打包使用 `windows-2022`，以便 node-gyp 使用 Visual Studio 2022 重新编译串口原生模块。
 - **Node 版本**：20.x
 - **操作**：代码检查、构建、测试、发布
 - **产物**：构建产物保留 7 天
